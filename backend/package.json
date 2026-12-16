@@ -1,0 +1,17 @@
+{
+  "name": "layananku-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend scripts untuk Layananku — migrasi database dan seeder.",
+  "scripts": {
+    "migrate": "node scripts/migrate.js",
+    "seed": "node scripts/seed-admin.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

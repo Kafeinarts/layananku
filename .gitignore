@@ -1,0 +1,70 @@
+# ══════════════════════════════════════════════════════════════
+# Layananku — Gitignore
+# ══════════════════════════════════════════════════════════════
+
+# ── Dependencies ──────────────────────────────────────────────
+node_modules/
+package-lock.json
+.pnp
+.pnp.js
+
+# ── Environment variables ─────────────────────────────────────
+.env
+.env.local
+.env.*.local
+frontend/.env
+backend/.env
+
+# ── Build output ──────────────────────────────────────────────
+dist/
+frontend/dist/
+build/
+*.log
+
+# ── IDE & Editor ──────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# ── Testing & Coverage ────────────────────────────────────────
+coverage/
+*.lcov
+.nyc_output
+
+# ── Service Worker & PWA ──────────────────────────────────────
+frontend/public/service-worker.js
+frontend/public/precache-manifest.*.js
+frontend/public/workbox-*.js
+
+# ── Supabase ──────────────────────────────────────────────────
+.supabase/
+supabase/.branches
+supabase/.temp
+
+# ── OS generated ──────────────────────────────────────────────
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.AppleDouble
+.LSOverride
+
+# ── Logs ──────────────────────────────────────────────────────
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+pnpm-debug.log*
+
+# ── Temporary ─────────────────────────────────────────────────
+*.tmp
+*.temp
+.cache/
+tmp/
+temp/
+
+# ── Scripts yang sudah dipindah ───────────────────────────────
+# (kosong — scripts kini ada di root /scripts/ dan backend/scripts/)
