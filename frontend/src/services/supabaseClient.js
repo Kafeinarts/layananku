@@ -17,6 +17,9 @@ export const supabase = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
+      // false karena app ini hanya pakai email/password login (tidak ada OAuth,
+      // magic link, atau email verification redirect). Jika alur tersebut
+      // ditambahkan di masa depan, ubah menjadi true.
       detectSessionInUrl: false
     }
   }

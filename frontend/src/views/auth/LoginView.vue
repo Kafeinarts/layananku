@@ -73,14 +73,7 @@
                 required
               />
 
-              <div class="d-flex align-center justify-space-between mb-4">
-                <v-checkbox
-                  v-model="remember"
-                  label="Ingat saya"
-                  density="compact"
-                  hide-details
-                />
-              </div>
+              <div class="mb-4" />
 
               <v-btn
                 type="submit"
@@ -126,7 +119,6 @@ export default {
     const email = ref('')
     const password = ref('')
     const showPassword = ref(false)
-    const remember = ref(false)
     const loading = ref(false)
     const formRef = ref(null)
     const errorMessage = ref('')
@@ -191,7 +183,7 @@ export default {
     }
 
     return {
-      email, password, showPassword, remember, loading, formRef,
+      email, password, showPassword, loading, formRef,
       errorMessage, fieldErrors, rules, submit, onPasswordBlur
     }
   }

@@ -157,12 +157,15 @@ function ensureSessionReady () {
 }
 
 router.beforeEach(async (to) => {
-  const auth = store.state.auth
-
   // Halaman publik tidak butuh sesi
   if (to.meta.public) {
-    if (to.meta.guestOnly && auth.sessionReady && auth.userId) {
-      return { name: 'dashboard' }
+    // Halaman login: tunggu sesi pulih dulu supaya user yang sudah login
+    // tidak melihat halaman login sesaat lalu ter-redirect (race condition).
+    if (to.meta.guestOnly) {
+      await ensureSessionReady()
+      if (store.getters['auth/isAuthenticated']) {
+        return { name: 'dashboard' }
+      }
     }
     return true
   }
