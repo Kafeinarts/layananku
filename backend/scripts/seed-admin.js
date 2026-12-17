@@ -2,23 +2,22 @@
  * Seeder Layananku — Setup database dan Admin Utama pertama.
  *
  * Jalankan SATU KALI dari root project:
- *   node scripts/seed-admin.js
+ *   npm run seed
  *
  * Prasyarat:
- *   - Sudah mengisi SUPABASE_SERVICE_ROLE_KEY, VUE_APP_SUPABASE_URL,
- *     SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, SEED_ADMIN_NAME di frontend/.env
+ *   - Sudah mengisi variabel di backend/.env:
+ *     VUE_APP_SUPABASE_URL (atau SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY,
+ *     SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, SEED_ADMIN_NAME
+ *   - npm run migrate sudah dijalankan terlebih dahulu
  *   - Node.js v18+ (fetch bawaan)
  */
 
 const fs = require('fs')
 const path = require('path')
 
-// ── Baca .env ────────────────────────────────────────────────────────────────
+// ── Baca .env — backend/.env utama, fallback ke frontend/.env ────────────────
 function loadEnv (filePath) {
-  if (!fs.existsSync(filePath)) {
-    console.error(`[error] File .env tidak ditemukan: ${filePath}`)
-    process.exit(1)
-  }
+  if (!fs.existsSync(filePath)) return {}
   const lines = fs.readFileSync(filePath, 'utf8').split('\n')
   const env = {}
   for (const line of lines) {
@@ -33,10 +32,12 @@ function loadEnv (filePath) {
   return env
 }
 
-const envPath = path.resolve(__dirname, '../../frontend/.env')
-const env = loadEnv(envPath)
+// Merge: backend/.env override frontend/.env untuk key yang sama
+const frontendEnv = loadEnv(path.resolve(__dirname, '../../frontend/.env'))
+const backendEnv  = loadEnv(path.resolve(__dirname, '../../backend/.env'))
+const env = { ...frontendEnv, ...backendEnv }
 
-const SUPABASE_URL = env.VUE_APP_SUPABASE_URL
+const SUPABASE_URL = env.VUE_APP_SUPABASE_URL || env.SUPABASE_URL
 const SERVICE_KEY  = env.SUPABASE_SERVICE_ROLE_KEY
 const ADMIN_EMAIL  = env.SEED_ADMIN_EMAIL
 const ADMIN_PASS   = env.SEED_ADMIN_PASSWORD
@@ -84,44 +85,36 @@ function fail (label, detail) {
 
 // ── Jalankan migrasi SQL ───────────────────────────────────────────────────────
 async function runMigration () {
-  const sqlPath = path.resolve(__dirname, '../supabase/migrations/20260101000001_create_auth_profiles_and_subscription.sql')
-  if (!fs.existsSync(sqlPath)) {
-    fail('File migrasi tidak ditemukan', sqlPath)
-  }
-  const sql = fs.readFileSync(sqlPath, 'utf8')
+  const migrationsDir = path.resolve(__dirname, '../supabase/migrations')
+  const files = fs.readdirSync(migrationsDir)
+    .filter(f => f.endsWith('.sql'))
+    .sort()
 
-  console.log('\n[1/3] Menjalankan migrasi database…')
-  const res = await req('POST', '/rest/v1/rpc/exec_sql', { query: sql }).catch(() => null)
-
-  // Supabase REST tidak punya endpoint exec_sql publik; gunakan query langsung via pg endpoint
-  // Fallback: jalankan via SQL Editor API (hanya tersedia di management API, bukan REST biasa)
-  // Kita gunakan pendekatan memecah SQL per statement dan jalankan via RPC sederhana.
-  // Karena Supabase tidak expose DDL via REST, kita buat fungsi exec sementara lewat auth admin.
-  
-  // Gunakan Supabase Management API (pg endpoint)
-  const mgmtRes = await fetch(
-    `https://api.supabase.com/v1/projects/${extractProjectId(SUPABASE_URL)}/database/query`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${SERVICE_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ query: sql })
-    }
-  )
-
-  if (mgmtRes.ok) {
-    ok('Migrasi database berhasil dijalankan via Management API')
+  if (!files.length) {
+    info('Tidak ada file migrasi ditemukan. Lewati.')
     return
   }
 
-  // Jika Management API tidak tersedia, instruksikan manual
-  const mgmtErr = await mgmtRes.text().catch(() => '')
-  info('Management API tidak tersedia atau memerlukan Personal Access Token.')
-  info('Migrasi perlu dijalankan manual via Supabase SQL Editor.')
-  info(`File: backend/supabase/migrations/20260101000001_create_auth_profiles_and_subscription.sql`)
-  info('Lanjut ke pembuatan Admin Utama (asumsikan migrasi sudah dijalankan)…')
+  console.log(`\n[1/4] Menjalankan ${files.length} file migrasi via pg…`)
+
+  // Butuh DATABASE_URL untuk koneksi langsung
+  const dbUrl = env.DATABASE_URL
+  if (!dbUrl) {
+    info('DATABASE_URL tidak diisi — migrasi SQL dilewati.')
+    info('Jalankan "npm run migrate" tersendiri atau isi DATABASE_URL di backend/.env')
+    return
+  }
+
+  // Jalankan migrate.js sebagai child process agar tidak perlu import pg di sini
+  const { spawnSync } = require('child_process')
+  const result = spawnSync(
+    process.execPath,
+    [path.resolve(__dirname, 'migrate.js')],
+    { stdio: 'inherit', env: process.env }
+  )
+  if (result.status !== 0) {
+    fail('Migrasi gagal. Jalankan "npm run migrate" tersendiri dan cek error di atas.')
+  }
 }
 
 function extractProjectId (url) {
@@ -132,7 +125,7 @@ function extractProjectId (url) {
 
 // ── Buat Auth User ─────────────────────────────────────────────────────────────
 async function createAuthUser () {
-  console.log('\n[2/3] Membuat Auth user Admin Utama…')
+  console.log('\n[2/4] Membuat Auth user Admin Utama…')
 
   // Cek apakah email sudah terdaftar
   const listRes = await req('GET', `/auth/v1/admin/users?page=1&per_page=50`)
@@ -173,7 +166,7 @@ async function createAuthUser () {
 
 // ── Buat Profil Admin ──────────────────────────────────────────────────────────
 async function createProfile (userId) {
-  console.log('\n[3/3] Membuat profil Admin Utama di tabel profiles…')
+  console.log('\n[3/4] Membuat profil Admin Utama di tabel profiles…')
 
   // Cek apakah profil sudah ada
   const checkRes = await req('GET', `/rest/v1/profiles?id=eq.${userId}&select=id&limit=1`)
@@ -217,17 +210,15 @@ async function createProfile (userId) {
 
 // ── Buat app_settings default ─────────────────────────────────────────────────
 async function ensureAppSettings () {
+  process.stdout.write('\n[4/4] Memastikan app_settings default… ')
   const checkRes = await req('GET', '/rest/v1/app_settings?id=eq.1&select=id&limit=1')
   if (checkRes.ok && Array.isArray(checkRes.data) && checkRes.data.length > 0) {
-    info('app_settings sudah ada.')
+    console.log('sudah ada ✓')
     return
   }
   const res = await req('POST', '/rest/v1/app_settings', { id: 1 })
-  if (res.ok) {
-    ok('app_settings default dibuat')
-  } else {
-    info('app_settings sudah ada atau tidak bisa dibuat via REST (normal).')
-  }
+  if (res.ok) { console.log('dibuat ✓') }
+  else { console.log('dilewati (normal)') }
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────

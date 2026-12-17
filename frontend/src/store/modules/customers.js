@@ -1,7 +1,6 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO } from '@/utils/id'
+import { fetchCustomers, createCustomer, updateCustomer, deleteCustomer } from '@/services/customerService'
 
-const state = () => ({ list: read('customers', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
@@ -20,23 +19,36 @@ const getters = {
 }
 
 const mutations = {
-  ADD (s, payload) {
-    s.list.unshift({ id: uid('cus'), createdAt: nowISO(), updatedAt: nowISO(), ...payload })
-    write('customers', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(c => c.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(c => c.id === id)
-    if (item) Object.assign(item, data, { updatedAt: nowISO() })
-    write('customers', s.list)
+  REMOVE (s, id) { s.list = s.list.filter(c => c.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchCustomers()
+    commit('SET_LIST', data)
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(c => c.id !== id)
-    write('customers', s.list)
+  // payload sudah camelCase dari dialog — service akan konversi ke snake_case
+  async add ({ commit }, payload) {
+    const item = await createCustomer(payload)
+    commit('ADD', item)
+    return item
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('customers', s.list)
+  async edit ({ commit }, { id, data }) {
+    const item = await updateCustomer(id, data)
+    commit('UPDATE', item)
+    return item
+  },
+  async remove ({ commit }, id) {
+    await deleteCustomer(id)
+    commit('REMOVE', id)
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

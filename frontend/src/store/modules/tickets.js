@@ -1,7 +1,10 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO, nextCode } from '@/utils/id'
+import {
+  fetchTickets, createTicket, updateTicket, deleteTicket,
+  addTicketNote, setTicketStatus
+} from '@/services/ticketService'
+import { nowISO } from '@/utils/id'
 
-const state = () => ({ list: read('tickets', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
@@ -18,55 +21,48 @@ const getters = {
   }
 }
 
-function persist (s) { write('tickets', s.list) }
-
 const mutations = {
-  ADD (s, payload) {
-    const code = nextCode(s.list, 'TK')
-    s.list.unshift({
-      id: uid('tkt'),
-      code,
-      status: 'open',
-      priority: 'medium',
-      channel: 'portal',
-      createdAt: nowISO(),
-      updatedAt: nowISO(),
-      ...payload
-    })
-    persist(s)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(t => t.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(t => t.id === id)
-    if (item) Object.assign(item, data, { updatedAt: nowISO() })
-    persist(s)
+  REMOVE (s, id) { s.list = s.list.filter(t => t.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchTickets()
+    commit('SET_LIST', data)
   },
-  SET_STATUS (s, { id, status }) {
-    const item = s.list.find(t => t.id === id)
-    if (item) {
-      item.status = status
-      item.updatedAt = nowISO()
-      if (['resolved', 'closed'].includes(status)) item.resolvedAt = nowISO()
-      else delete item.resolvedAt
-    }
-    persist(s)
+  // payload camelCase langsung dari TicketDialog — service handle konversi
+  async add ({ commit }, payload) {
+    const item = await createTicket(payload)
+    commit('ADD', item)
+    return item
   },
-  ADD_NOTE (s, { id, text, author }) {
-    const item = s.list.find(t => t.id === id)
-    if (item) {
-      item.notes = item.notes || []
-      item.notes.push({ id: uid('note'), text, author: author || 'Agent', createdAt: nowISO() })
-      item.updatedAt = nowISO()
-    }
-    persist(s)
+  async edit ({ commit }, { id, data }) {
+    const item = await updateTicket(id, data)
+    commit('UPDATE', item)
+    return item
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(t => t.id !== id)
-    persist(s)
+  async remove ({ commit }, id) {
+    await deleteTicket(id)
+    commit('REMOVE', id)
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    persist(s)
+  async addNote ({ commit }, { id, text, author }) {
+    const note = { id: `note-${Date.now()}`, text, author: author || 'Agent', createdAt: nowISO() }
+    const item = await addTicketNote(id, note)
+    commit('UPDATE', item)
+    return item
+  },
+  async setStatus ({ commit }, { id, status }) {
+    const item = await setTicketStatus(id, status)
+    commit('UPDATE', item)
+    return item
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

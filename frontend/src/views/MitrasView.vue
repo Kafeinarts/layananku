@@ -352,19 +352,27 @@ export default {
         status: form.status || 'prospect',
         notes: String(form.notes || '').trim()
       }
-      if (editing.value) {
-        store.commit('mitras/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Mitra diperbarui.')
-      } else {
-        store.commit('mitras/ADD', data)
-        store.dispatch('ui/notify', 'Mitra ditambahkan.')
+      try {
+        if (editing.value) {
+          await store.dispatch('mitras/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Mitra diperbarui.')
+        } else {
+          await store.dispatch('mitras/add', data)
+          store.dispatch('ui/notify', 'Mitra ditambahkan.')
+        }
+        dialog.value = false
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan mitra. Coba lagi.', color: 'error' })
       }
-      dialog.value = false
     }
-    function remove (m) {
+    async function remove (m) {
       if (window.confirm(`Hapus mitra "${m.name}"? Project terkait tetap tersimpan tanpa mitra.`)) {
-        store.commit('mitras/REMOVE', m.id)
-        store.dispatch('ui/notify', { text: 'Mitra dihapus.', color: 'error' })
+        try {
+          await store.dispatch('mitras/remove', m.id)
+          store.dispatch('ui/notify', { text: 'Mitra dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus mitra.', color: 'error' })
+        }
       }
     }
     function openDetail (m) { selected.value = m; detail.value = true }

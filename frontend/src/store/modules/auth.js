@@ -93,6 +93,9 @@ export default {
             commit('SET_ACCOUNT_BLOCKED', blocked)
             await signOut()
             commit('CLEAR_SESSION')
+          } else {
+            // Muat data aplikasi setelah sesi dipulihkan (reload tab)
+            dispatch('loadAllData', null, { root: true }).catch(() => {})
           }
         } else {
           commit('CLEAR_SESSION')
@@ -125,6 +128,8 @@ export default {
         appSettings: result.settings
       })
       dispatch('startPolling')
+      // Muat semua data aplikasi dari Supabase
+      dispatch('loadAllData', null, { root: true }).catch(() => {})
       return result
     },
 
@@ -166,7 +171,8 @@ export default {
       commit('STOP_POLL')
       await signOut().catch(() => {})
       commit('CLEAR_SESSION')
-      // Bersihkan cache data privat yang berada dalam kendali aplikasi
+      // Bersihkan data aplikasi dari Vuex
+      dispatch('clearAllData', null, { root: true })
       try { if (window.caches) { (await caches.keys()).forEach(k => { if (k.startsWith('app-data')) caches.delete(k) }) } } catch (e) { /* diabaikan */ }
       if (!silent) {
         dispatch('ui/notify', { text: 'Anda telah keluar dari akun.', color: 'success' }, { root: true })

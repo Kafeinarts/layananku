@@ -1,15 +1,13 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO } from '@/utils/id'
+import { fetchMitras, createMitra, updateMitra, deleteMitra } from '@/services/mitraService'
 import { mitraSearchText } from '@/utils/options'
 
-const state = () => ({ list: read('mitras', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
   count: s => s.list.length,
   byId: s => id => s.list.find(x => x.id === id),
   options: s => s.list.map(x => ({ value: x.id, title: x.company ? `${x.name} — ${x.company}` : x.name })),
-  projectsOf: (s, g, rootGetters) => id => rootGetters['projects/byMitra'](id),
   search: s => q => {
     const n = String(q || '').toLowerCase().trim()
     if (!n) return s.list
@@ -19,23 +17,35 @@ const getters = {
 }
 
 const mutations = {
-  ADD (s, payload) {
-    s.list.unshift({ id: uid('mit'), createdAt: nowISO(), updatedAt: nowISO(), ...payload })
-    write('mitras', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(x => x.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(x => x.id === id)
-    if (item) Object.assign(item, data, { updatedAt: nowISO() })
-    write('mitras', s.list)
+  REMOVE (s, id) { s.list = s.list.filter(x => x.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchMitras()
+    commit('SET_LIST', data)
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(x => x.id !== id)
-    write('mitras', s.list)
+  async add ({ commit }, payload) {
+    const item = await createMitra(payload)
+    commit('ADD', item)
+    return item
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('mitras', s.list)
+  async edit ({ commit }, { id, data }) {
+    const item = await updateMitra(id, data)
+    commit('UPDATE', item)
+    return item
+  },
+  async remove ({ commit }, id) {
+    await deleteMitra(id)
+    commit('REMOVE', id)
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

@@ -170,27 +170,39 @@ export default {
     }
 
     function openForm (item = null) { editing.value = item; dialog.value = true }
-    function saveItem (data) {
-      if (editing.value) {
-        store.commit('catalog/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Item katalog diperbarui.')
-      } else {
-        store.commit('catalog/ADD', data)
-        store.dispatch('ui/notify', 'Item katalog ditambahkan.')
+    async function saveItem (data) {
+      try {
+        if (editing.value) {
+          await store.dispatch('catalog/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Item katalog diperbarui.')
+        } else {
+          await store.dispatch('catalog/add', data)
+          store.dispatch('ui/notify', 'Item katalog ditambahkan.')
+        }
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan item. Coba lagi.', color: 'error' })
       }
     }
-    function confirmDelete (p) {
+    async function confirmDelete (p) {
       if (window.confirm(`Hapus item "${p.name}" dari katalog?`)) {
-        store.commit('catalog/REMOVE', p.id)
-        store.dispatch('ui/notify', { text: 'Item dihapus.', color: 'error' })
+        try {
+          await store.dispatch('catalog/remove', p.id)
+          store.dispatch('ui/notify', { text: 'Item dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus item.', color: 'error' })
+        }
       }
     }
     function openStock (p) { stockItem.value = p; mode.value = 'in'; qty.value = 1; stockDialog.value = true }
-    function applyStock () {
+    async function applyStock () {
       const delta = mode.value === 'in' ? Math.abs(qty.value) : -Math.abs(qty.value)
-      store.commit('catalog/ADJUST_STOCK', { id: stockItem.value.id, delta })
-      stockDialog.value = false
-      store.dispatch('ui/notify', 'Stok disesuaikan.')
+      try {
+        await store.dispatch('catalog/adjustStock', { id: stockItem.value.id, delta })
+        stockDialog.value = false
+        store.dispatch('ui/notify', 'Stok disesuaikan.')
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyesuaikan stok.', color: 'error' })
+      }
     }
     const margin = p => {
       if (!p.price) return 0

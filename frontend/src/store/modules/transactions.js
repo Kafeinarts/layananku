@@ -1,7 +1,7 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO, nextCode, todayISO } from '@/utils/id'
+import { fetchTransactions, createTransaction, deleteTransaction } from '@/services/transactionService'
+import { todayISO } from '@/utils/id'
 
-const state = () => ({ list: read('transactions', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
@@ -41,19 +41,27 @@ const getters = {
 }
 
 const mutations = {
-  ADD (s, payload) {
-    const invoice = nextCode(s.list, 'INV')
-    s.list.unshift({ id: uid('trx'), invoice, createdAt: nowISO(), ...payload })
-    write('transactions', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  REMOVE (s, id) { s.list = s.list.filter(t => t.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchTransactions()
+    commit('SET_LIST', data)
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(t => t.id !== id)
-    write('transactions', s.list)
+  // payload camelCase dari PosView — service handle konversi via transactionToDB
+  async add ({ commit }, payload) {
+    const item = await createTransaction(payload)
+    commit('ADD', item)
+    return item
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('transactions', s.list)
+  async remove ({ commit }, id) {
+    await deleteTransaction(id)
+    commit('REMOVE', id)
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

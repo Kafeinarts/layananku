@@ -59,22 +59,17 @@
         <v-divider />
         <v-card-text class="px-5 py-4">
           <p class="text-body-2 text-medium-emphasis mb-4">
-            Seluruh data disimpan secara lokal di browser perangkat ini (localStorage) sehingga aplikasi tetap berfungsi offline.
-            Lakukan ekspor berkala sebagai cadangan.
+            Seluruh data disimpan di Supabase dan dapat diakses dari perangkat mana pun.
+            Lakukan ekspor CSV dari masing-masing halaman sebagai cadangan tambahan.
           </p>
-          <div class="d-flex flex-wrap gap-2 mb-4">
-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-download" @click="exportJson">Ekspor JSON</v-btn>
-            <v-btn variant="tonal" prepend-icon="mdi-upload" @click="$refs.importFile.click()">Impor JSON</v-btn>
-            <input ref="importFile" type="file" accept=".json,application/json" class="hidden-input" @change="importJson">
-          </div>
 
           <v-divider class="mb-4" />
 
           <div class="text-subtitle-2 font-weight-bold text-error mb-1">Zona Berbahaya</div>
           <p class="text-body-2 text-medium-emphasis mb-3">
-            Menghapus seluruh data (pelanggan, tiket, katalog, transaksi, event) dan mengembalikan aplikasi ke kondisi awal.
+            Keluar dari akun dan kembali ke halaman login.
           </p>
-          <v-btn color="error" variant="outlined" prepend-icon="mdi-delete-alert-outline" @click="confirmReset">Reset Seluruh Data</v-btn>
+          <v-btn color="error" variant="outlined" prepend-icon="mdi-logout" @click="logout">Keluar dari Akun</v-btn>
         </v-card-text>
       </v-card>
     </v-col>
@@ -91,7 +86,7 @@
               :title="online ? 'Terhubung jaringan' : 'Mode offline aktif'"
               :subtitle="online ? 'Fitur daring tersedia' : 'Aplikasi tetap berjalan dari cache'"
             />
-            <v-list-item prepend-icon="mdi-database-outline" title="Penyimpanan" :subtitle="storageSummary" />
+            <v-list-item prepend-icon="mdi-database-outline" title="Data" subtitle="Tersimpan di Supabase" />
           </v-list>
 
           <v-btn
@@ -129,7 +124,7 @@
 </template>
 
 <script>
-import { reactive, ref, computed, watch } from 'vue'
+import { reactive, computed, watch } from 'vue'
 import { useStore } from 'vuex'
 import { CURRENCIES } from '@/utils/options'
 import MenuSettings from '@/components/MenuSettings.vue'
@@ -139,7 +134,6 @@ export default {
   components: { MenuSettings },
   setup () {
     const store = useStore()
-    const importFile = ref(null)
     const form = reactive({ ...store.getters['settings/business'] })
 
     watch(() => store.getters['settings/business'], v => Object.assign(form, v))
@@ -159,18 +153,7 @@ export default {
       events: store.getters['events/count']
     }))
 
-    const storageSummary = computed(() => {
-      try {
-        let bytes = 0
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i)
-          if (key && key.startsWith('smt_')) bytes += (localStorage.getItem(key) || '').length
-        }
-        return `${(bytes / 1024).toFixed(1)} KB terpakai di localStorage`
-      } catch (e) {
-        return 'localStorage tidak tersedia'
-      }
-    })
+    const storageSummary = 'Data tersimpan di Supabase'
 
     function save () {
       store.commit('settings/UPDATE_SETTINGS', { ...form })
@@ -181,41 +164,8 @@ export default {
       store.dispatch('ui/notify', { text: 'Perubahan dibatalkan.', color: 'info' })
     }
 
-    async function exportJson () {
-      const data = await store.dispatch('exportData')
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = `service-tools-cadangan-${new Date().toISOString().slice(0, 10)}.json`
-      a.click()
-      URL.revokeObjectURL(a.href)
-      store.dispatch('ui/notify', 'Cadangan JSON diunduh.')
-    }
-
-    function importJson (e) {
-      const file = e.target.files && e.target.files[0]
-      if (!file) return
-      const reader = new FileReader()
-      reader.onload = async () => {
-        try {
-          const parsed = JSON.parse(reader.result)
-          await store.dispatch('importData', parsed)
-          store.dispatch('ui/notify', 'Data berhasil diimpor.')
-        } catch (err) {
-          store.dispatch('ui/notify', { text: `Impor gagal: ${err.message}`, color: 'error', timeout: 4000 })
-        }
-        e.target.value = ''
-      }
-      reader.readAsText(file)
-    }
-
-    async function confirmReset () {
-      const ok = window.confirm('Yakin menghapus SEMUA data? Tindakan ini tidak dapat dibatalkan.')
-      if (!ok) return
-      const double = window.confirm('Konfirmasi terakhir: lanjutkan mereset seluruh data?')
-      if (!double) return
-      await store.dispatch('resetAll')
-      store.dispatch('ui/notify', { text: 'Seluruh data telah direset.', color: 'error', timeout: 4000 })
+    async function logout () {
+      await store.dispatch('auth/logout')
     }
 
     async function install () {
@@ -227,8 +177,8 @@ export default {
     }
 
     return {
-      form, importFile, online, installPrompt, counts, storageSummary, CURRENCIES, theme, setTheme,
-      save, resetForm, exportJson, importJson, confirmReset, install
+      form, online, installPrompt, counts, storageSummary, CURRENCIES, theme, setTheme,
+      save, resetForm, logout, install
     }
   }
 }

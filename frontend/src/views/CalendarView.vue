@@ -179,23 +179,31 @@ export default {
       presetDate.value = date || ''
       dialog.value = true
     }
-    function saveEvent (data) {
-      if (editing.value) {
-        store.commit('events/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Event diperbarui.')
-      } else {
-        store.commit('events/ADD', data)
-        store.dispatch('ui/notify', 'Event ditambahkan.')
-        if (data.date) {
-          const d = new Date(`${data.date}T00:00:00`)
-          if (!isNaN(d.getTime())) cursor.value = d
+    async function saveEvent (data) {
+      try {
+        if (editing.value) {
+          await store.dispatch('events/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Event diperbarui.')
+        } else {
+          await store.dispatch('events/add', data)
+          store.dispatch('ui/notify', 'Event ditambahkan.')
+          if (data.date) {
+            const d = new Date(`${data.date}T00:00:00`)
+            if (!isNaN(d.getTime())) cursor.value = d
+          }
         }
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan event.', color: 'error' })
       }
     }
-    function removeEvent (e) {
+    async function removeEvent (e) {
       if (window.confirm(`Hapus event "${e.title}"?`)) {
-        store.commit('events/REMOVE', e.id)
-        store.dispatch('ui/notify', { text: 'Event dihapus.', color: 'error' })
+        try {
+          await store.dispatch('events/remove', e.id)
+          store.dispatch('ui/notify', { text: 'Event dihapus.', color: 'error' })
+        } catch (err) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus event.', color: 'error' })
+        }
       }
     }
     const categoryColor = v => optionColor(EVENT_CATEGORIES, v)

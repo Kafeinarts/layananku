@@ -229,8 +229,8 @@
               <div v-if="receiptData.discount" class="d-flex justify-space-between"><span>Diskon</span><span>-{{ money(receiptData.discount, currency) }}</span></div>
               <div class="d-flex justify-space-between"><span>Pajak</span><span>{{ money(receiptData.tax, currency) }}</span></div>
               <div class="d-flex justify-space-between font-weight-bold text-h6 mt-1"><span>TOTAL</span><span>{{ money(receiptData.total, currency) }}</span></div>
-              <div class="d-flex justify-space-between mt-1"><span>{{ paymentLabel(receiptData.paymentMethod) }}</span><span>{{ money(receiptData.amountPaid, currency) }}</span></div>
-              <div class="d-flex justify-space-between"><span>Kembalian</span><span>{{ money(receiptData.change, currency) }}</span></div>
+              <div class="d-flex justify-space-between mt-1"><span>{{ paymentLabel(receiptData.paymentMethod) }}</span><span>{{ money(receiptData.paidAmount, currency) }}</span></div>
+              <div class="d-flex justify-space-between"><span>Kembalian</span><span>{{ money(receiptData.changeAmount, currency) }}</span></div>
             </div>
             <v-divider class="my-3" />
             <div class="text-center text-caption">{{ business.receiptFooter }}</div>
@@ -342,7 +342,7 @@ export default {
     function removeLine (line) { cart.value = cart.value.filter(l => l.productId !== line.productId) }
     function clearCart () { cart.value = []; orderDiscount.value = 0; amountPaid.value = 0 }
 
-    function checkout () {
+    async function checkout () {
       if (!canCheckout.value) return
       const items = cart.value.map(l => ({ productId: l.productId, name: l.name, price: l.price, qty: l.qty, unit: l.unit }))
       const payload = {
@@ -352,37 +352,49 @@ export default {
         tax: tax.value,
         total: total.value,
         paymentMethod: paymentMethod.value,
-        amountPaid: Number(amountPaid.value) || 0,
-        change: Math.max(0, change.value),
-        customerId: customerId.value || '',
+        paidAmount: Number(amountPaid.value) || 0,
+        changeAmount: Math.max(0, change.value),
+        customerId: customerId.value || null,
         cashier: 'Kasir'
       }
-      store.commit('transactions/ADD', payload)
-      items.forEach(i => {
-        const item = store.getters['catalog/byId'](i.productId)
-        if (item && item.type === 'product') store.commit('catalog/DECREASE_STOCK', { id: i.productId, qty: i.qty })
-      })
-      const created = store.getters['transactions/list'][0]
-      store.dispatch('ui/notify', `Transaksi ${created.invoice} tersimpan.`)
-      showReceipt(created)
-      clearCart()
-      customerId.value = null
+      try {
+        const created = await store.dispatch('transactions/add', payload)
+        // Kurangi stok produk di Supabase
+        for (const i of items) {
+          const item = store.getters['catalog/byId'](i.productId)
+          if (item && item.type === 'product') {
+            await store.dispatch('catalog/adjustStock', { id: i.productId, delta: -i.qty }).catch(() => {})
+          }
+        }
+        store.dispatch('ui/notify', `Transaksi ${created.invoice} tersimpan.`)
+        showReceipt(created)
+        clearCart()
+        customerId.value = null
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal memproses transaksi. Coba lagi.', color: 'error' })
+      }
     }
 
     function showReceipt (t) { receiptData.value = t; receipt.value = true }
     function payExact () { amountPaid.value = total.value }
-    function restoreStock (t) {
-      (t.items || []).forEach(i => {
-        const item = store.getters['catalog/byId'](i.productId)
-        if (item && item.type === 'product') store.commit('catalog/ADJUST_STOCK', { id: i.productId, delta: Number(i.qty) || 0 })
-      })
-    }
-    function removeTransaction (t) {
+    // restoreStock sudah tidak dipakai — logika restore ada di removeTransaction
+    async function removeTransaction (t) {
       if (!window.confirm(`Hapus transaksi ${t.invoice}?`)) return
-      const restore = window.confirm('Kembalikan stok produk pada transaksi ini ke katalog? (OK = ya, Cancel = stok tidak diubah)')
-      if (restore) restoreStock(t)
-      store.commit('transactions/REMOVE', t.id)
-      store.dispatch('ui/notify', { text: `Transaksi ${t.invoice} dihapus.${restore ? ' Stok dikembalikan.' : ''}`, color: 'error' })
+      const restore = window.confirm('Kembalikan stok produk ke katalog? (OK = ya, Cancel = stok tidak diubah)')
+      try {
+        if (restore) {
+          for (const i of (t.items || [])) {
+            const item = store.getters['catalog/byId'](i.productId)
+            if (item && item.type === 'product') {
+              await store.dispatch('catalog/adjustStock', { id: i.productId, delta: Number(i.qty) || 0 }).catch(() => {})
+            }
+          }
+        }
+        await store.dispatch('transactions/remove', t.id)
+        store.dispatch('ui/notify', { text: `Transaksi ${t.invoice} dihapus.${restore ? ' Stok dikembalikan.' : ''}`, color: 'error' })
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menghapus transaksi.', color: 'error' })
+      }
     }
     function exportHistoryCsv () {
       const rows = [['Invoice', 'Tanggal', 'Pelanggan', 'Item', 'Qty', 'Metode', 'Total']]
@@ -391,8 +403,7 @@ export default {
         ;(t.items || []).forEach(i => {
           rows.push([t.invoice, t.createdAt, c ? c.name : 'Umum', i.name, i.qty, paymentLabel(t.paymentMethod), (Number(i.price) || 0) * (Number(i.qty) || 0)])
         })
-      })
-      downloadCsv(`transaksi-${csvDate()}.csv`, rows)
+      })      downloadCsv(`transaksi-${csvDate()}.csv`, rows)
       store.dispatch('ui/notify', 'Riwayat transaksi diekspor ke CSV.')
     }
 
@@ -423,16 +434,15 @@ export default {
         </div>
         <hr>
         ${row(`<span class="caption">${esc(t.invoice)}</span>`, `<span class="caption">${dateTime(t.createdAt)}</span>`)}
-        <div class="caption">Kasir: ${esc(t.cashier || '-')} · ${esc(customerName(t.customerId))}</div>
-        <hr>
+        <div class="caption">Kasir: ${esc(t.cashier || '-')} · ${esc(customerName(t.customerId))}</div>        <hr>
         ${itemsHtml}
         <hr>
         ${row('Subtotal', money(t.subtotal, currency.value))}
         ${t.discount ? row('Diskon', '-' + money(t.discount, currency.value)) : ''}
         ${row('Pajak', money(t.tax, currency.value))}
         ${row('TOTAL', money(t.total, currency.value), 'total')}
-        ${row(paymentLabel(t.paymentMethod), money(t.amountPaid, currency.value))}
-        ${row('Kembalian', money(t.change, currency.value))}
+        ${row(paymentLabel(t.paymentMethod), money(t.paidAmount, currency.value))}
+        ${row('Kembalian', money(t.changeAmount, currency.value))}
         <hr>
         <div class="center caption">${esc(business.value.receiptFooter)}</div>
       </body></html>`

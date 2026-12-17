@@ -28,8 +28,10 @@ function loadEnv (filePath) {
   return env
 }
 
-const envPath = path.resolve(__dirname, '../frontend/.env')
-const env = loadEnv(envPath)
+const envFrontend = loadEnv(path.resolve(__dirname, '../frontend/.env'))
+const envBackend  = loadEnv(path.resolve(__dirname, '../backend/.env'))
+// Merge: backend/.env override frontend/.env
+const env = { ...envFrontend, ...envBackend }
 
 const ACCESS_TOKEN = env.SUPABASE_ACCESS_TOKEN
 const PROJECT_REF  = env.SUPABASE_PROJECT_REF || extractProjectRef(env.VUE_APP_SUPABASE_URL || '')

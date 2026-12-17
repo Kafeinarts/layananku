@@ -434,63 +434,52 @@ export default {
         const { valid } = await formRef.value.validate()
         if (!valid) return
       }
-
       const name = textValue(form.name).trim()
       if (!name) {
         store.dispatch('ui/notify', { text: 'Nama staff wajib diisi.', color: 'warning' })
         return
       }
-
       let division = textValue(form.division).trim()
       let position = textValue(form.position).trim()
-
       if (!division) position = ''
       if (division) {
         const existingCustom = (customDivisions.value || []).find(d => sameText(d, division))
-        if (existingCustom) {
-          division = existingCustom
-        } else {
+        if (existingCustom) division = existingCustom
+        else {
           const preset = staffDivisionByTitle(division)
           if (preset) division = preset.title
         }
-
         const existing = divisionOptions.value.find(d => sameText(d.title, division))
         if (existing) division = existing.title
         if (!existing) store.commit('staff/ADD_CUSTOM_DIVISION', division)
-
         if (position) {
           const existingPosition = existing && existing.items.find(item => sameText(item, position))
-          if (existingPosition) {
-            position = existingPosition
-          } else {
-            store.commit('staff/ADD_CUSTOM_POSITION', { division, title: position })
-          }
+          if (existingPosition) position = existingPosition
+          else store.commit('staff/ADD_CUSTOM_POSITION', { division, title: position })
         }
       }
-
-      const data = {
-        name,
-        position,
-        division,
-        phone: textValue(form.phone).trim(),
-        email: textValue(form.email).trim(),
-        status: form.status || 'active',
-        notes: textValue(form.notes).trim()
+      const data = { name, position, division, phone: textValue(form.phone).trim(), email: textValue(form.email).trim(), status: form.status || 'active', notes: textValue(form.notes).trim() }
+      try {
+        if (editing.value) {
+          await store.dispatch('staff/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Staff diperbarui.')
+        } else {
+          await store.dispatch('staff/add', data)
+          store.dispatch('ui/notify', 'Staff ditambahkan.')
+        }
+        dialog.value = false
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan data staff.', color: 'error' })
       }
-      if (editing.value) {
-        store.commit('staff/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Staff diperbarui.')
-      } else {
-        store.commit('staff/ADD', data)
-        store.dispatch('ui/notify', 'Staff ditambahkan.')
-      }
-      dialog.value = false
     }
-
-    function remove (s) {
+    async function remove (s) {
       if (window.confirm(`Hapus staff "${s.name}"?`)) {
-        store.commit('staff/REMOVE', s.id)
-        store.dispatch('ui/notify', { text: 'Staff dihapus.', color: 'error' })
+        try {
+          await store.dispatch('staff/remove', s.id)
+          store.dispatch('ui/notify', { text: 'Staff dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus staff.', color: 'error' })
+        }
       }
     }
 

@@ -335,24 +335,41 @@ export default {
       Object.assign(boardForm, { name: board ? board.name : '', color: board ? board.color : 'primary' })
       boardDialog.value = true
     }
-    function saveBoard () {
+    async function saveBoard () {
       if (!req(boardForm.name)) return
-      if (editingBoard.value) {
-        store.commit('kanban/UPDATE_BOARD', { id: editingBoard.value.id, data: { name: boardForm.name.trim(), color: boardForm.color } })
-        store.dispatch('ui/notify', 'Board diperbarui.')
-      } else {
-        store.commit('kanban/ADD_BOARD', { name: boardForm.name.trim(), color: boardForm.color })
-        store.dispatch('ui/notify', 'Board dibuat.')
+      try {
+        if (editingBoard.value) {
+          await store.dispatch('kanban/editBoard', { id: editingBoard.value.id, data: { name: boardForm.name.trim(), color: boardForm.color } })
+          store.dispatch('ui/notify', 'Board diperbarui.')
+        } else {
+          await store.dispatch('kanban/addBoard', { name: boardForm.name.trim(), color: boardForm.color })
+          store.dispatch('ui/notify', 'Board dibuat.')
+        }
+        boardDialog.value = false
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan board.', color: 'error' })
       }
-      boardDialog.value = false
     }
-    function removeBoard (board) {
+    async function removeBoard (board) {
       if (window.confirm(`Hapus board "${board.name}" beserta ${(board.tasks || []).length} tugas di dalamnya?`)) {
-        store.commit('kanban/REMOVE_BOARD', board.id)
-        store.dispatch('ui/notify', { text: 'Board dihapus.', color: 'error' })
+        try {
+          await store.dispatch('kanban/removeBoard', board.id)
+          store.dispatch('ui/notify', { text: 'Board dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus board.', color: 'error' })
+        }
       }
     }
-    function moveBoard (id, dir) { store.commit('kanban/MOVE_BOARD', { id, dir }) }
+    async function moveBoard (id, dir) {
+      const idx = boards.value.findIndex(b => b.id === id)
+      const next = idx + dir
+      if (idx < 0 || next < 0 || next >= boards.value.length) return
+      // Update sort_order kedua board
+      await store.dispatch('kanban/editBoard', { id: boards.value[idx].id, data: { sort_order: next } }).catch(() => {})
+      await store.dispatch('kanban/editBoard', { id: boards.value[next].id, data: { sort_order: idx } }).catch(() => {})
+      // Reload untuk urutan terbaru
+      await store.dispatch('kanban/load')
+    }
 
     function openColForm (board, col = null) {
       colCtx.boardId = board.id
@@ -361,23 +378,31 @@ export default {
       Object.assign(colForm, { title: col ? col.title : '' })
       colDialog.value = true
     }
-    function saveCol () {
+    async function saveCol () {
       if (!req(colForm.title)) return
-      if (colCtx.id) {
-        store.commit('kanban/UPDATE_COLUMN', { boardId: colCtx.boardId, columnId: colCtx.id, data: { title: colForm.title.trim() } })
-        store.dispatch('ui/notify', 'Kolom diperbarui.')
-      } else {
-        store.commit('kanban/ADD_COLUMN', { boardId: colCtx.boardId, title: colForm.title })
-        store.dispatch('ui/notify', 'Kolom ditambahkan.')
+      try {
+        if (colCtx.id) {
+          await store.dispatch('kanban/editColumn', { boardId: colCtx.boardId, columnId: colCtx.id, data: { title: colForm.title.trim() } })
+          store.dispatch('ui/notify', 'Kolom diperbarui.')
+        } else {
+          await store.dispatch('kanban/addColumn', { boardId: colCtx.boardId, title: colForm.title })
+          store.dispatch('ui/notify', 'Kolom ditambahkan.')
+        }
+        colDialog.value = false
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan kolom.', color: 'error' })
       }
-      colDialog.value = false
     }
-    function removeColumn (board, col) {
+    async function removeColumn (board, col) {
       const n = tasksIn(board, col.id).length
       const tugas = n ? ` Tugas di kolom ini akan dipindahkan ke kolom pertama.` : ''
       if (window.confirm(`Hapus kolom "${col.title}" dari board "${board.name}"?${tugas}`)) {
-        store.commit('kanban/REMOVE_COLUMN', { boardId: board.id, columnId: col.id })
-        store.dispatch('ui/notify', { text: 'Kolom dihapus.', color: 'error' })
+        try {
+          await store.dispatch('kanban/removeColumn', { boardId: board.id, columnId: col.id })
+          store.dispatch('ui/notify', { text: 'Kolom dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus kolom.', color: 'error' })
+        }
       }
     }
     function confirmRemoveColFromDialog () {
@@ -388,8 +413,16 @@ export default {
         colDialog.value = false
       }
     }
-    function moveColumn (boardId, columnId, dir) {
-      store.commit('kanban/MOVE_COLUMN', { boardId, columnId, dir })
+    async function moveColumn (boardId, columnId, dir) {
+      const board = boards.value.find(b => b.id === boardId)
+      if (!board) return
+      const idx = (board.columns || []).findIndex(c => c.id === columnId)
+      const next = idx + dir
+      if (idx < 0 || next < 0 || next >= board.columns.length) return
+      const cols = [...board.columns]
+      const [item] = cols.splice(idx, 1)
+      cols.splice(next, 0, item)
+      await store.dispatch('kanban/editBoard', { id: boardId, data: { columns: cols } }).catch(() => {})
     }
 
     function openTaskForm (board, col, task = null) {
@@ -404,32 +437,39 @@ export default {
       newTodo.value = ''
       taskDialog.value = true
     }
-    function saveTask () {
+    async function saveTask () {
       if (!req(taskForm.title)) return
       const board = editBoard.value
       if (!board) return
       const colIds = (board.columns || []).map(c => c.id)
       const column = colIds.includes(taskForm.column) ? taskForm.column : colIds[0]
-      if (editCtx.value.id) {
-        store.commit('kanban/UPDATE_TASK', {
-          boardId: board.id,
-          taskId: editCtx.value.id,
-          data: { title: taskForm.title.trim(), column, deadline: taskForm.deadline || '' }
-        })
-        store.dispatch('ui/notify', 'Tugas diperbarui.')
-      } else {
-        store.commit('kanban/ADD_TASK', {
-          boardId: board.id,
-          task: { title: taskForm.title.trim(), column, deadline: taskForm.deadline || '' }
-        })
-        store.dispatch('ui/notify', 'Tugas ditambahkan.')
+      try {
+        if (editCtx.value.id) {
+          await store.dispatch('kanban/editTask', {
+            boardId: board.id, taskId: editCtx.value.id,
+            data: { title: taskForm.title.trim(), column, deadline: taskForm.deadline || null }
+          })
+          store.dispatch('ui/notify', 'Tugas diperbarui.')
+        } else {
+          await store.dispatch('kanban/addTask', {
+            boardId: board.id,
+            task: { title: taskForm.title.trim(), column, deadline: taskForm.deadline || null }
+          })
+          store.dispatch('ui/notify', 'Tugas ditambahkan.')
+        }
+        taskDialog.value = false
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan tugas.', color: 'error' })
       }
-      taskDialog.value = false
     }
-    function removeTask (board, task) {
+    async function removeTask (board, task) {
       if (window.confirm(`Hapus tugas "${task.title}"?`)) {
-        store.commit('kanban/REMOVE_TASK', { boardId: board.id, taskId: task.id })
-        store.dispatch('ui/notify', { text: 'Tugas dihapus.', color: 'error' })
+        try {
+          await store.dispatch('kanban/removeTask', { boardId: board.id, taskId: task.id })
+          store.dispatch('ui/notify', { text: 'Tugas dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus tugas.', color: 'error' })
+        }
       }
     }
     function removeTaskAndClose () {
@@ -437,21 +477,22 @@ export default {
       taskDialog.value = false
     }
 
-    function addTodo () {
+    async function addTodo () {
       if (!newTodo.value.trim() || !editCtx.value.id) return
-      store.commit('kanban/ADD_TODO', { boardId: taskCtx.board.id, taskId: editCtx.value.id, text: newTodo.value.trim() })
-      newTodo.value = ''
+      try {
+        await store.dispatch('kanban/addTodo', { boardId: taskCtx.board.id, taskId: editCtx.value.id, text: newTodo.value.trim() })
+        newTodo.value = ''
+      } catch (e) { /* silent */ }
     }
-    function toggleTodo (ctx, todo) {
-      store.commit('kanban/TOGGLE_TODO', { boardId: ctx.board.id, taskId: ctx.id, todoId: todo.id })
+    async function toggleTodo (ctx, todo) {
+      await store.dispatch('kanban/toggleTodo', { boardId: ctx.board.id, taskId: ctx.id, todoId: todo.id }).catch(() => {})
     }
-    function removeTodo (ctx, todo) {
-      store.commit('kanban/REMOVE_TODO', { boardId: ctx.board.id, taskId: ctx.id, todoId: todo.id })
+    async function removeTodo (ctx, todo) {
+      await store.dispatch('kanban/removeTodo', { boardId: ctx.board.id, taskId: ctx.id, todoId: todo.id }).catch(() => {})
     }
-
-    function onDrop (board, colId) {
+    async function onDrop (board, colId) {
       if (dragTask.value && dragTask.value.boardId === board.id) {
-        store.commit('kanban/MOVE_TASK', { boardId: board.id, taskId: dragTask.value.taskId, column: colId })
+        await store.dispatch('kanban/moveTask', { boardId: board.id, taskId: dragTask.value.taskId, column: colId }).catch(() => {})
       }
       dragTask.value = null
       dragOver.value = ''

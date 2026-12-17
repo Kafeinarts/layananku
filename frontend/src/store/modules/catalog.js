@@ -1,7 +1,6 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO } from '@/utils/id'
+import { fetchCatalog, createCatalogItem, updateCatalogItem, deleteCatalogItem, adjustStock } from '@/services/catalogService'
 
-const state = () => ({ list: read('catalog', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
@@ -30,39 +29,42 @@ const getters = {
 }
 
 const mutations = {
-  ADD (s, payload) {
-    s.list.unshift({ id: uid('prd'), active: true, stock: 0, createdAt: nowISO(), updatedAt: nowISO(), ...payload })
-    write('catalog', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(p => p.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(p => p.id === id)
-    if (item) Object.assign(item, data, { updatedAt: nowISO() })
-    write('catalog', s.list)
+  REMOVE (s, id) { s.list = s.list.filter(p => p.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchCatalog()
+    commit('SET_LIST', data)
   },
-  ADJUST_STOCK (s, { id, delta }) {
-    const item = s.list.find(p => p.id === id)
-    if (item) {
-      item.stock = Math.max(0, (Number(item.stock) || 0) + Number(delta || 0))
-      item.updatedAt = nowISO()
-    }
-    write('catalog', s.list)
+  async add ({ commit }, payload) {
+    const item = await createCatalogItem(payload)
+    commit('ADD', item)
+    return item
   },
-  DECREASE_STOCK (s, { id, qty }) {
-    const item = s.list.find(p => p.id === id)
-    if (item) {
-      item.stock = Math.max(0, (Number(item.stock) || 0) - Number(qty || 0))
-      item.updatedAt = nowISO()
-      write('catalog', s.list)
-    }
+  async edit ({ commit }, { id, data }) {
+    const item = await updateCatalogItem(id, data)
+    commit('UPDATE', item)
+    return item
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(p => p.id !== id)
-    write('catalog', s.list)
+  async remove ({ commit }, id) {
+    await deleteCatalogItem(id)
+    commit('REMOVE', id)
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('catalog', s.list)
+  async adjustStock ({ commit, state }, { id, delta }) {
+    const current = state.list.find(p => p.id === id)
+    if (!current) return
+    const item = await adjustStock(id, Number(current.stock) || 0, delta)
+    commit('UPDATE', item)
+    return item
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

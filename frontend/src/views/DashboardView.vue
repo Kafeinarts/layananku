@@ -253,8 +253,7 @@ export default {
     const customerName = id => {
       const c = store.getters['customers/byId'](id)
       return c ? c.name : '—'
-    }
-    const statusLabel = v => optionLabel(TICKET_STATUS, v)
+    }    const statusLabel = v => optionLabel(TICKET_STATUS, v)
     const statusColor = v => optionColor(TICKET_STATUS, v)
     const priorityLabel = v => optionLabel(TICKET_PRIORITY, v)
     const priorityColor = v => optionColor(TICKET_PRIORITY, v)

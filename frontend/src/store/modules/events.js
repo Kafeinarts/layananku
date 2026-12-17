@@ -1,7 +1,7 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO, todayISO } from '@/utils/id'
+import { fetchEvents, createEvent, updateEvent, deleteEvent } from '@/services/eventService'
+import { todayISO } from '@/utils/id'
 
-const state = () => ({ list: read('events', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
@@ -22,23 +22,36 @@ const getters = {
 }
 
 const mutations = {
-  ADD (s, payload) {
-    s.list.push({ id: uid('evt'), category: 'other', allDay: false, createdAt: nowISO(), ...payload })
-    write('events', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.push(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(e => e.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(e => e.id === id)
-    if (item) Object.assign(item, data, { updatedAt: nowISO() })
-    write('events', s.list)
+  REMOVE (s, id) { s.list = s.list.filter(e => e.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchEvents()
+    commit('SET_LIST', data)
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(e => e.id !== id)
-    write('events', s.list)
+  // payload camelCase dari EventDialog — service handle konversi via eventToDB
+  async add ({ commit }, payload) {
+    const item = await createEvent(payload)
+    commit('ADD', item)
+    return item
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('events', s.list)
+  async edit ({ commit }, { id, data }) {
+    const item = await updateEvent(id, data)
+    commit('UPDATE', item)
+    return item
+  },
+  async remove ({ commit }, id) {
+    await deleteEvent(id)
+    commit('REMOVE', id)
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

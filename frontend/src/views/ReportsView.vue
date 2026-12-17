@@ -273,6 +273,10 @@ export default {
         .map(p => ({ ...p, label: optionLabel(PAYMENT_METHODS, p.method), pct: Math.round((p.amount / total) * 100) }))
         .sort((a, b) => b.amount - a.amount)
     })
+    const ticketsCreated = computed(() => ticketsInRange.value.length)
+    const ticketsResolved = computed(() => ticketsInRange.value.filter(t => ['resolved', 'closed'].includes(t.status)).length)
+    const ticketsStillOpen = computed(() => store.getters['tickets/openCount'])
+    const overdueInRange = computed(() => store.getters['tickets/overdue'].length)
 
     const ticketsInRange = computed(() => {
       const { from, to } = range.value
@@ -281,10 +285,6 @@ export default {
         return (!from || d >= from) && (!to || d <= to)
       })
     })
-    const ticketsCreated = computed(() => ticketsInRange.value.length)
-    const ticketsResolved = computed(() => ticketsInRange.value.filter(t => ['resolved', 'closed'].includes(t.status)).length)
-    const ticketsStillOpen = computed(() => store.getters['tickets/openCount'])
-    const overdueInRange = computed(() => store.getters['tickets/overdue'].length)
 
     const topCustomers = computed(() => {
       const map = {}
@@ -323,7 +323,6 @@ export default {
       downloadCsv(`laporan-${range.value.from || 'semua'}_${range.value.to || csvDate()}.csv`, rows)
       store.dispatch('ui/notify', 'Laporan diekspor ke CSV.')
     }
-
     function esc (v) {
       return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
     }

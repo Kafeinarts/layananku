@@ -1,38 +1,25 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO } from '@/utils/id'
+import { fetchStaff, createStaff, updateStaff, deleteStaff } from '@/services/staffService'
 
 const CUSTOM_KEY = 'staff_custom'
 
-function cleanCustom (raw) {
-  const data = raw && typeof raw === 'object' ? raw : {}
-  const divisions = Array.isArray(data.divisions)
-    ? [...new Set(data.divisions.map(x => String(x || '').trim()).filter(Boolean))]
-    : []
-  const positions = {}
-  if (data.positions && typeof data.positions === 'object' && !Array.isArray(data.positions)) {
-    Object.entries(data.positions).forEach(([division, items]) => {
-      const title = String(division || '').trim()
-      if (!title) return
-      const list = Array.isArray(items)
-        ? [...new Set(items.map(x => String(x || '').trim()).filter(Boolean))]
-        : []
-      if (list.length) positions[title] = list
-    })
-  }
-  return { divisions, positions }
+function readCustom () {
+  try {
+    const raw = localStorage.getItem('smt_' + CUSTOM_KEY)
+    return raw ? JSON.parse(raw) : { divisions: [], positions: {} }
+  } catch (e) { return { divisions: [], positions: {} } }
 }
-
+function writeCustom (data) {
+  try { localStorage.setItem('smt_' + CUSTOM_KEY, JSON.stringify(data)) } catch (e) { /* ignore */ }
+}
 function sameText (a, b) {
   return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
 }
 
-function customKey (positions, division) {
-  return Object.keys(positions).find(key => sameText(key, division)) || division
-}
-
 const state = () => ({
-  list: read('staff', []),
-  custom: cleanCustom(read(CUSTOM_KEY, {}))
+  list: [],
+  loaded: false,
+  // Divisi & jabatan kustom tetap di localStorage — ini preferensi UI, bukan data bisnis
+  custom: readCustom()
 })
 
 const getters = {
@@ -47,76 +34,71 @@ const getters = {
   customPositions: s => s.custom.positions
 }
 
-function persist (s) {
-  write(CUSTOM_KEY, s.custom)
-}
-
 const mutations = {
-  ADD (s, payload) {
-    s.list.unshift({ id: uid('stf'), createdAt: nowISO(), updatedAt: nowISO(), ...payload })
-    write('staff', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(x => x.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(x => x.id === id)
-    if (item) Object.assign(item, data, { updatedAt: nowISO() })
-    write('staff', s.list)
-  },
-  REMOVE (s, id) {
-    s.list = s.list.filter(x => x.id !== id)
-    write('staff', s.list)
-  },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('staff', s.list)
-  },
+  REMOVE (s, id) { s.list = s.list.filter(x => x.id !== id) },
   ADD_CUSTOM_DIVISION (s, title) {
     const value = String(title || '').trim()
-    if (!value) return
-    if (!s.custom.divisions.some(d => sameText(d, value))) s.custom.divisions.push(value)
-    persist(s)
+    if (!value || s.custom.divisions.some(d => sameText(d, value))) return
+    s.custom.divisions.push(value)
+    writeCustom(s.custom)
   },
   ADD_CUSTOM_POSITION (s, { division, title }) {
     const div = String(division || '').trim()
     const value = String(title || '').trim()
     if (!div || !value) return
-    const key = customKey(s.custom.positions, div)
+    const key = Object.keys(s.custom.positions).find(k => sameText(k, div)) || div
     const list = Array.isArray(s.custom.positions[key]) ? s.custom.positions[key] : []
     if (!list.some(x => sameText(x, value))) list.push(value)
     s.custom.positions = { ...s.custom.positions, [key]: list }
-    persist(s)
+    writeCustom(s.custom)
   },
   REMOVE_CUSTOM_DIVISION (s, title) {
     const value = String(title || '').trim()
-    if (!value) return
     s.custom.divisions = s.custom.divisions.filter(d => !sameText(d, value))
-    const key = customKey(s.custom.positions, value)
-    if (s.custom.positions[key]) {
-      const next = { ...s.custom.positions }
-      delete next[key]
-      s.custom.positions = next
-    }
-    persist(s)
+    const key = Object.keys(s.custom.positions).find(k => sameText(k, value))
+    if (key) { const next = { ...s.custom.positions }; delete next[key]; s.custom.positions = next }
+    writeCustom(s.custom)
   },
   REMOVE_CUSTOM_POSITION (s, { division, title }) {
     const div = String(division || '').trim()
     const value = String(title || '').trim()
-    if (!div || !value) return
-    const key = customKey(s.custom.positions, div)
+    const key = Object.keys(s.custom.positions).find(k => sameText(k, div))
+    if (!key) return
     const list = (s.custom.positions[key] || []).filter(x => !sameText(x, value))
     const next = { ...s.custom.positions }
-    if (list.length) next[key] = list
-    else delete next[key]
+    if (list.length) next[key] = list; else delete next[key]
     s.custom.positions = next
-    persist(s)
-  },
-  REPLACE_CUSTOM (s, payload) {
-    s.custom = cleanCustom(payload)
-    persist(s)
-  },
-  RESET_CUSTOM (s) {
-    s.custom = { divisions: [], positions: {} }
-    persist(s)
+    writeCustom(s.custom)
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchStaff()
+    commit('SET_LIST', data)
+  },
+  // payload camelCase dari StaffView — service handle konversi via staffToDB
+  async add ({ commit }, payload) {
+    const item = await createStaff(payload)
+    commit('ADD', item)
+    return item
+  },
+  async edit ({ commit }, { id, data }) {
+    const item = await updateStaff(id, data)
+    commit('UPDATE', item)
+    return item
+  },
+  async remove ({ commit }, id) {
+    await deleteStaff(id)
+    commit('REMOVE', id)
+  }
+}
+
+export default { namespaced: true, state, getters, mutations, actions }

@@ -268,19 +268,27 @@ export default {
       detail.value = false
       dialog.value = true
     }
-    function saveProject (data) {
-      if (editing.value) {
-        store.commit('projects/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Project diperbarui.')
-      } else {
-        store.commit('projects/ADD', data)
-        store.dispatch('ui/notify', 'Project dibuat.')
+    async function saveProject (data) {
+      try {
+        if (editing.value) {
+          await store.dispatch('projects/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Project diperbarui.')
+        } else {
+          await store.dispatch('projects/add', data)
+          store.dispatch('ui/notify', 'Project dibuat.')
+        }
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan project. Coba lagi.', color: 'error' })
       }
     }
-    function remove (p) {
+    async function remove (p) {
       if (window.confirm(`Hapus project "${p.name}" (${p.code})? Riwayat pembayaran ikut terhapus.`)) {
-        store.commit('projects/REMOVE', p.id)
-        store.dispatch('ui/notify', { text: 'Project dihapus.', color: 'error' })
+        try {
+          await store.dispatch('projects/remove', p.id)
+          store.dispatch('ui/notify', { text: 'Project dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus project.', color: 'error' })
+        }
       }
     }
     function openDetail (p) { selected.value = p; detail.value = true }
@@ -302,24 +310,30 @@ export default {
     }
 
     function payFull () { payForm.amount = tRemaining(selected.value) }
-    function addPayment () {
+    async function addPayment () {
       if (!payForm.amount || payForm.amount <= 0) return
-      store.commit('projects/ADD_PAYMENT', {
-        id: selected.value.id,
-        payment: { date: payForm.date || todayISO(), amount: Number(payForm.amount), method: payForm.method, note: payForm.note.trim() }
-      })
-      store.dispatch('ui/notify', 'Pembayaran dicatat.')
-      selected.value = store.getters['projects/byId'](selected.value.id)
-      const last = (selected.value.payments || []).slice(-1)[0]
-      payDialog.value = false
-      if (last) printKw(selected.value, last)
-      payForm.amount = 0
-      payForm.note = ''
+      try {
+        const payment = { date: payForm.date || todayISO(), amount: Number(payForm.amount), method: payForm.method, note: payForm.note.trim() }
+        await store.dispatch('projects/addPayment', { id: selected.value.id, payment })
+        store.dispatch('ui/notify', 'Pembayaran dicatat.')
+        selected.value = store.getters['projects/byId'](selected.value.id)
+        const last = (selected.value.payments || []).slice(-1)[0]
+        payDialog.value = false
+        if (last) printKw(selected.value, last)
+        payForm.amount = 0
+        payForm.note = ''
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal mencatat pembayaran.', color: 'error' })
+      }
     }
-    function removePay (p, pay) {
+    async function removePay (p, pay) {
       if (window.confirm('Hapus catatan pembayaran ini?')) {
-        store.commit('projects/REMOVE_PAYMENT', { id: p.id, paymentId: pay.id })
-        selected.value = store.getters['projects/byId'](p.id)
+        try {
+          await store.dispatch('projects/removePayment', { id: p.id, paymentId: pay.id })
+          selected.value = store.getters['projects/byId'](p.id)
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus pembayaran.', color: 'error' })
+        }
       }
     }
 

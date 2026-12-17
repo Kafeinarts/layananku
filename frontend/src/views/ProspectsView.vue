@@ -223,40 +223,51 @@ export default {
       Object.assign(form, p ? { ...p } : { name: '', company: '', phone: '', email: '', interest: '', status: 'new', notes: '' })
       dialog.value = true
     }
-    function save () {
+    async function save () {
       if (!req(form.name) || !req(form.phone)) return
       const data = { name: form.name.trim(), company: form.company.trim(), phone: form.phone.trim(), email: form.email.trim(), interest: form.interest || '', status: form.status, notes: form.notes.trim() }
-      if (editing.value) {
-        store.commit('prospects/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Data diperbarui.')
-      } else {
-        store.commit('prospects/ADD', data)
-        store.dispatch('ui/notify', 'Calon customer ditambahkan.')
+      try {
+        if (editing.value) {
+          await store.dispatch('prospects/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Data diperbarui.')
+        } else {
+          await store.dispatch('prospects/add', data)
+          store.dispatch('ui/notify', 'Calon customer ditambahkan.')
+        }
+        dialog.value = false
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan data.', color: 'error' })
       }
-      dialog.value = false
     }
-    function remove (p) {
+    async function remove (p) {
       if (window.confirm(`Hapus lead "${p.name}"?`)) {
-        store.commit('prospects/REMOVE', p.id)
-        store.dispatch('ui/notify', { text: 'Lead dihapus.', color: 'error' })
+        try {
+          await store.dispatch('prospects/remove', p.id)
+          store.dispatch('ui/notify', { text: 'Lead dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus lead.', color: 'error' })
+        }
       }
     }
-    function setStatus (p, v) {
-      store.commit('prospects/UPDATE', { id: p.id, data: { status: v } })
+    async function setStatus (p, v) {
+      try {
+        await store.dispatch('prospects/edit', { id: p.id, data: { status: v } })
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal mengubah status.', color: 'error' })
+      }
     }
-    function convert (p) {
-      store.commit('customers/ADD', {
-        name: p.name,
-        company: p.company,
-        phone: p.phone,
-        email: p.email,
-        address: '',
-        category: 'Umum',
-        status: 'prospect',
-        notes: `Dari calon customer. Minat: ${p.interest || '—'}.${p.notes ? ' ' + p.notes : ''}`
-      })
-      store.commit('prospects/UPDATE', { id: p.id, data: { status: 'converted', convertedAt: new Date().toISOString() } })
-      store.dispatch('ui/notify', `"${p.name}" dijadikan pelanggan — cek halaman Pelanggan.`)
+    async function convert (p) {
+      try {
+        await store.dispatch('customers/add', {
+          name: p.name, company: p.company, phone: p.phone, email: p.email,
+          address: '', category: 'Umum', status: 'prospect', type: 'personal',
+          notes: `Dari calon customer. Minat: ${p.interest || '—'}.${p.notes ? ' ' + p.notes : ''}`
+        })
+        await store.dispatch('prospects/edit', { id: p.id, data: { status: 'won' } })
+        store.dispatch('ui/notify', `"${p.name}" dijadikan pelanggan — cek halaman Pelanggan.`)
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal mengkonversi lead.', color: 'error' })
+      }
     }
     function coldMessage (p) {
       target.value = p
@@ -267,10 +278,10 @@ export default {
       const url = `https://wa.me/${waIntl(p.phone)}?text=${encodeURIComponent(text)}`
       window.open(url, '_blank', 'noopener')
       if (markContacted) {
-        store.commit('prospects/UPDATE', {
+        store.dispatch('prospects/edit', {
           id: p.id,
-          data: { status: p.status === 'new' ? 'contacted' : p.status, lastContactedAt: new Date().toISOString() }
-        })
+          data: { status: p.status === 'new' ? 'contacted' : p.status }
+        }).catch(() => {})
         msgOpen.value = false
       }
     }
@@ -315,11 +326,27 @@ export default {
       }
       return val
     }
-    function doImport () {
-      store.commit('prospects/IMPORT_MERGE', importPreview.value)
+    async function doImport () {
+      let count = 0
+      for (const row of importPreview.value) {
+        try {
+          // Cek duplikat by phone
+          const existing = list.value.find(x => {
+            const p1 = String(x.phone || '').replace(/\D/g, '')
+            const p2 = String(row.phone || '').replace(/\D/g, '')
+            return p1 && p1 === p2
+          })
+          if (existing) {
+            await store.dispatch('prospects/edit', { id: existing.id, data: { name: row.name, company: row.company || '', email: row.email || '', interest: row.interest || '', notes: row.notes || '' } })
+          } else {
+            await store.dispatch('prospects/add', { name: row.name, company: row.company || '', phone: row.phone, email: row.email || '', interest: row.interest || '', status: 'new', notes: row.notes || '' })
+            count++
+          }
+        } catch (e) { /* skip baris gagal */ }
+      }
       mapDialog.value = false
       importPreview.value = []
-      store.dispatch('ui/notify', `Impor selesai — duplikat nomor/email otomatis digabung. Total: ${list.value.length} lead.`)
+      store.dispatch('ui/notify', `Impor selesai — ${count} lead baru ditambahkan. Duplikat diperbarui.`)
     }
     function downloadTemplateExcel () {
       const ws = XLSX.utils.aoa_to_sheet([['Nama', 'Perusahaan', 'WhatsApp', 'Email', 'Minat', 'Catatan'], ['Budi Santoso', 'Toko Sejahtera', '081234567890', '', 'E-Commerce', 'Referensi dari Facebook']])

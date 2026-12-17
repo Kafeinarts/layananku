@@ -1,7 +1,6 @@
-import { read, write } from '@/utils/storage'
-import { uid, nowISO } from '@/utils/id'
+import { fetchProspects, createProspect, updateProspect, deleteProspect } from '@/services/prospectService'
 
-const state = () => ({ list: read('prospects', []) })
+const state = () => ({ list: [], loaded: false })
 
 const getters = {
   list: s => s.list,
@@ -21,39 +20,35 @@ const getters = {
 }
 
 const mutations = {
-  ADD (s, payload) {
-    s.list.unshift({ id: uid('lds'), status: 'new', createdAt: nowISO(), ...payload })
-    write('prospects', s.list)
+  SET_LIST (s, list) { s.list = list; s.loaded = true },
+  ADD (s, item) { s.list.unshift(item) },
+  UPDATE (s, item) {
+    const idx = s.list.findIndex(x => x.id === item.id)
+    if (idx !== -1) s.list.splice(idx, 1, item)
   },
-  UPDATE (s, { id, data }) {
-    const item = s.list.find(x => x.id === id)
-    if (item) Object.assign(item, { ...data, updatedAt: nowISO() })
-    write('prospects', s.list)
+  REMOVE (s, id) { s.list = s.list.filter(x => x.id !== id) }
+}
+
+const actions = {
+  async load ({ commit, state }) {
+    if (state.loaded) return
+    const data = await fetchProspects()
+    commit('SET_LIST', data)
   },
-  REMOVE (s, id) {
-    s.list = s.list.filter(x => x.id !== id)
-    write('prospects', s.list)
+  async add ({ commit }, payload) {
+    const item = await createProspect(payload)
+    commit('ADD', item)
+    return item
   },
-  IMPORT_MERGE (s, rows) {
-    const existing = s.list
-    rows.forEach(row => {
-      const phone = String(row.phone || '').replace(/\D/g, '')
-      const dupe = existing.find(x =>
-        phone && String(x.phone || '').replace(/\D/g, '') === phone) ||
-        (row.email && String(x.email || '').toLowerCase() === String(row.email || '').toLowerCase())
-      if (dupe) {
-        Object.assign(dupe, { ...row, id: dupe.id, status: dupe.status, updatedAt: nowISO() })
-      } else {
-        existing.push({ id: uid('lds'), status: 'new', createdAt: nowISO(), ...row })
-      }
-    })
-    s.list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-    write('prospects', s.list)
+  async edit ({ commit }, { id, data }) {
+    const item = await updateProspect(id, data)
+    commit('UPDATE', item)
+    return item
   },
-  REPLACE_ALL (s, list) {
-    s.list = Array.isArray(list) ? list : []
-    write('prospects', s.list)
+  async remove ({ commit }, id) {
+    await deleteProspect(id)
+    commit('REMOVE', id)
   }
 }
 
-export default { namespaced: true, state, getters, mutations }
+export default { namespaced: true, state, getters, mutations, actions }

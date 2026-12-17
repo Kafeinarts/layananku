@@ -195,36 +195,60 @@ export default {
       detail.value = false
       dialog.value = true
     }
-    function saveTicket (data) {
-      if (editing.value) {
-        store.commit('tickets/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Tiket diperbarui.')
-        if (selected.value && selected.value.id === editing.value.id) selected.value = store.getters['tickets/byId'](editing.value.id)
-      } else {
-        store.commit('tickets/ADD', data)
-        store.dispatch('ui/notify', 'Tiket baru dibuat.')
+    async function saveTicket (data) {
+      try {
+        if (editing.value) {
+          await store.dispatch('tickets/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Tiket diperbarui.')
+          if (selected.value && selected.value.id === editing.value.id) {
+            selected.value = store.getters['tickets/byId'](editing.value.id)
+          }
+        } else {
+          await store.dispatch('tickets/add', data)
+          store.dispatch('ui/notify', 'Tiket baru dibuat.')
+        }
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan tiket. Coba lagi.', color: 'error' })
       }
       presetCustomer.value = ''
     }
-    function setStatus (ticket, status) {
-      store.commit('tickets/SET_STATUS', { id: ticket.id, status })
-      store.dispatch('ui/notify', `${ticket.code} → ${optionLabel(TICKET_STATUS, status)}`)
-      if (selected.value && selected.value.id === ticket.id) selected.value = store.getters['tickets/byId'](ticket.id)
+    async function setStatus (ticket, status) {
+      try {
+        await store.dispatch('tickets/setStatus', { id: ticket.id, status })
+        store.dispatch('ui/notify', `${ticket.code} → ${optionLabel(TICKET_STATUS, status)}`)
+        if (selected.value && selected.value.id === ticket.id) {
+          selected.value = store.getters['tickets/byId'](ticket.id)
+        }
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal mengubah status.', color: 'error' })
+      }
     }
-    function confirmDelete (t) {
+    async function confirmDelete (t) {
       if (window.confirm(`Hapus tiket ${t.code} — "${t.subject}"?`)) {
-        store.commit('tickets/REMOVE', t.id)
-        detail.value = false
-        store.dispatch('ui/notify', { text: 'Tiket dihapus.', color: 'error' })
+        try {
+          await store.dispatch('tickets/remove', t.id)
+          detail.value = false
+          store.dispatch('ui/notify', { text: 'Tiket dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus tiket.', color: 'error' })
+        }
       }
     }
     function openDetail (t) { selected.value = t; newNote.value = ''; detail.value = true }
-    function addNote () {
+    async function addNote () {
       if (!newNote.value.trim()) return
-      store.commit('tickets/ADD_NOTE', { id: selected.value.id, text: newNote.value.trim(), author: selected.value.assignee || 'Agent' })
-      selected.value = store.getters['tickets/byId'](selected.value.id)
-      newNote.value = ''
-      store.dispatch('ui/notify', 'Catatan ditambahkan.')
+      try {
+        await store.dispatch('tickets/addNote', {
+          id: selected.value.id,
+          text: newNote.value.trim(),
+          author: selected.value.assignee || 'Agent'
+        })
+        selected.value = store.getters['tickets/byId'](selected.value.id)
+        newNote.value = ''
+        store.dispatch('ui/notify', 'Catatan ditambahkan.')
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menambah catatan.', color: 'error' })
+      }
     }
     const isOverdue = t => t.dueDate && t.dueDate < new Date().toISOString().slice(0, 10) && !['resolved', 'closed'].includes(t.status)
 

@@ -218,20 +218,28 @@ export default {
       editing.value = customer
       dialog.value = true
     }
-    function saveCustomer (data) {
-      if (editing.value) {
-        store.commit('customers/UPDATE', { id: editing.value.id, data })
-        store.dispatch('ui/notify', 'Pelanggan diperbarui.')
-      } else {
-        store.commit('customers/ADD', data)
-        store.dispatch('ui/notify', 'Pelanggan berhasil ditambahkan.')
+    async function saveCustomer (data) {
+      try {
+        if (editing.value) {
+          await store.dispatch('customers/edit', { id: editing.value.id, data })
+          store.dispatch('ui/notify', 'Pelanggan diperbarui.')
+        } else {
+          await store.dispatch('customers/add', data)
+          store.dispatch('ui/notify', 'Pelanggan berhasil ditambahkan.')
+        }
+      } catch (e) {
+        store.dispatch('ui/notify', { text: 'Gagal menyimpan pelanggan. Coba lagi.', color: 'error' })
       }
     }
-    function confirmDelete (c) {
+    async function confirmDelete (c) {
       const count = store.getters['tickets/byCustomer'](c.id).length
       if (window.confirm(`Hapus pelanggan "${c.name}"?${count ? ` ${count} tiket terkait akan tetap tersimpan tanpa pelanggan.` : ''}`)) {
-        store.commit('customers/REMOVE', c.id)
-        store.dispatch('ui/notify', { text: 'Pelanggan dihapus.', color: 'error' })
+        try {
+          await store.dispatch('customers/remove', c.id)
+          store.dispatch('ui/notify', { text: 'Pelanggan dihapus.', color: 'error' })
+        } catch (e) {
+          store.dispatch('ui/notify', { text: 'Gagal menghapus pelanggan.', color: 'error' })
+        }
       }
     }
     function openDetail (c) { selected.value = c; tab.value = 'info'; detail.value = true }
